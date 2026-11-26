@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registre de lavabo</title>
+<style>
+  :root { --bg:#f4f6f9; --card:#fff; --tx:#1d2733; --mut:#6b7785; --ac:#2563eb; --ok:#16a34a; --bd:#d8dee6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161c; --card:#1c222b; --tx:#e8edf3; --mut:#93a0ae; --bd:#303a47; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--tx); }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:14px; }
+  h1 { font-size:1.4rem; margin:0 0 4px; }
+  h2 { font-size:.85rem; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin:0 0 10px; }
+  .cap { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .cap-esq { display:flex; align-items:center; gap:10px; }
+  .titol { font-weight:700; font-size:1.1rem; letter-spacing:.03em; }
+  .emoji { font-size:1.4rem; }
+  #rellotge { color:var(--mut); font-size:.95rem; text-align:right; }
+  select, input[type=search] { width:100%; padding:12px; font-size:1.05rem; border:1px solid var(--bd); border-radius:8px; background:var(--card); color:var(--tx); }
+  .fila { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #llista { margin-top:8px; max-height:220px; overflow:auto; }
+  .alu { display:block; width:100%; text-align:left; padding:10px 12px; margin-top:6px; border:1px solid var(--bd); border-radius:8px; background:var(--card); color:var(--tx); font-size:1rem; cursor:pointer; }
+  .alu.sel { border-color:var(--ac); background:var(--ac); color:#fff; }
+  .motius { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .motius button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:14px 6px; font-size:.95rem; border:1px solid var(--bd); border-radius:8px; background:var(--card); color:var(--tx); cursor:pointer; }
+  .motius button .m-ico { font-size:1.4rem; }
+  .motius button.sel { border-color:var(--ac); background:var(--ac); color:#fff; }
+  #enviar { width:100%; padding:16px; font-size:.95rem; font-weight:700; border:0; border-radius:10px; background:var(--ok); color:#fff; cursor:pointer; }
+  #enviar:disabled { opacity:.4; cursor:not-allowed; }
+  #msg { margin-top:10px; text-align:center; min-height:1.4em; }
+  .mut { color:var(--mut); font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <div class="cap">
+      <div class="cap-esq">
+        <span class="emoji">🚻</span>
+        <span class="titol">REGISTRE DE LAVABO</span>
+      </div>
+      <span id="rellotge"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Nom i cognoms</h2>
+    <input type="search" id="cerca" placeholder="Escriu per cercar" autocomplete="off">
+    <div id="llista"></div>
+  </div>
+
+  <div class="card">
+    <h2>Curs i grup</h2>
+    <div class="fila">
+      <select id="curs"></select>
+      <select id="grup"></select>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Motiu</h2>
+    <div class="motius" id="motius"></div>
+  </div>
+
+  <button id="enviar" disabled>REGISTRAR</button>
+  <div id="msg"></div>
+</main>
+
+<script>
+// ====== CONFIGURACIÓ (CANVIAR) ======
+const URL_API = 'https://script.google.com/macros/s/AKfycbwE9kiwzQLJOKMJJ-6DxUtrRmCYkVbU_WtzJwRtUEETpDyJpkE5W97ypIyEK6TW3MmK/exec';
+const TOKEN = ''; // ha de coincidir amb el de Code.gs (si n'hi ha)
+// ====================================
+
+// Grups de cada nivell (EDITAR segons el centre)
+const GRUPS = {
+  'ESO1': ['A', 'B', 'C', 'D', 'E'],
+  'ESO2': ['A', 'B', 'C', 'D', 'E'],
+  'ESO3': ['A', 'B', 'C', 'D'],
+  'ESO4': ['A', 'B', 'C', 'D', 'E'],
+};
+const MOTIUS = [
+  { text: 'Ús del vàter', ico: '🚽' },
+  { text: 'Rentar-se les mans', ico: '🧼' },
+  { text: "Omplir l'ampolla", ico: '💧' }
+];
+const DIES = ['Diumenge','Dilluns','Dimarts','Dimecres','Dijous','Divendres','Dissabte'];
+
+let alumnes = [], sel = null, motiu = null;
+const $ = id => document.getElementById(id);
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+// Rellotge (data i dia de l'ordinador)
+function tic() {
+  const d = new Date();
+  $('rellotge').textContent = `${DIES[d.getDay()]}, ${d.toLocaleDateString('ca-ES')} · ${d.toLocaleTimeString('ca-ES', {hour:'2-digit', minute:'2-digit'})}`;
+}
+tic(); setInterval(tic, 15000);
+
+// Cursos i motius
+$('curs').innerHTML = '<option value="">Curs</option>' + Object.keys(GRUPS).map(c => `<option>${c}</option>`).join('');
+function ompleGrups() {
+  const g = GRUPS[$('curs').value] || [];
+  $('grup').innerHTML = '<option value="">Grup</option>' + g.map(x => `<option>${x}</option>`).join('');
+  $('grup').disabled = !g.length;
+}
+ompleGrups();
+const cursGrup = () => $('curs').value + $('grup').value;
+$('motius').innerHTML = MOTIUS.map(m => `<button data-m="${m.text}"><span class="m-ico">${m.ico}</span><span>${m.text}</span></button>`).join('');
+$('motius').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  motiu = b.dataset.m;
+  [...$('motius').children].forEach(x => x.classList.toggle('sel', x === b));
+  valida();
+};
+
+// Carrega la llista d'alumnat
+fetch(URL_API + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : ''))
+  .then(r => r.json())
+  .then(j => { alumnes = j.alumnes || []; pinta(); })
+  .catch(() => $('llista').innerHTML = '<p class="mut">⚠️ No s\'ha pogut carregar l\'alumnat.</p>');
+
+function pinta() {
+  const q = norm($('cerca').value).replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!q) { $('llista').innerHTML = ''; return; }
+  const termes = q.split(/\s+/);
+  const r = alumnes
+    .filter(a => {
+      const paraules = norm(a.cognoms + ' ' + a.nom).split(/[\s-]+/);
+      return termes.every(t => paraules.some(p => p.startsWith(t)));
+    })
+    .sort((a, b) =>
+      (norm(a.cognoms).startsWith(q) ? 0 : 1) - (norm(b.cognoms).startsWith(q) ? 0 : 1) ||
+      a.cognoms.localeCompare(b.cognoms, 'ca') || a.nom.localeCompare(b.nom, 'ca'));
+  $('llista').innerHTML = r.length
+    ? r.map(a => `<button class="alu${sel && sel.codi === a.codi ? ' sel' : ''}" data-c="${a.codi}">${a.cognoms}, ${a.nom}</button>`).join('')
+    : '<p class="mut">Cap resultat.</p>';
+}
+$('curs').onchange = () => { ompleGrups(); valida(); };
+$('grup').onchange = valida;
+$('cerca').oninput = () => { sel = null; pinta(); valida(); };
+$('llista').onclick = e => {
+  const b = e.target.closest('.alu'); if (!b) return;
+  sel = alumnes.find(a => a.codi === b.dataset.c);
+  const m = /^ESO\s*(\d)\s*([A-Z])$/i.exec(sel.curs || '');
+  if (m && GRUPS['ESO' + m[1]]) {
+    $('curs').value = 'ESO' + m[1]; ompleGrups(); $('grup').value = m[2].toUpperCase();
+  }
+  $('cerca').value = `${sel.cognoms}, ${sel.nom}`;
+  $('llista').innerHTML = '';
+  valida();
+};
+$('cerca').onfocus = e => e.target.select();
+
+function valida() { $('enviar').disabled = !(sel && motiu && $('curs').value && $('grup').value); }
+
+$('enviar').onclick = async () => {
+  $('enviar').disabled = true;
+  $('msg').textContent = 'Enviant…';
+  try {
+    const r = await fetch(URL_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token: TOKEN, codi: sel.codi, curs: $('curs').value, grup: $('grup').value, motiu, timestamp: new Date().toISOString() })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    $('msg').textContent = '✅ Registre fet.';
+    sel = null; motiu = null; $('cerca').value = '';
+    $('curs').value = ''; ompleGrups();
+    [...$('motius').children].forEach(x => x.classList.remove('sel'));
+    pinta();
+    setTimeout(() => $('msg').textContent = '', 4000);
+  } catch (err) {
+    $('msg').textContent = '⚠️ Error en registrar: ' + (err && err.message ? err.message : err);
+    valida();
+  }
+};
+</script>
+</body>
+</html>
